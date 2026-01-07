@@ -1,9 +1,13 @@
 #include "main.h"
+#include "terminal_config.h"
 #include "usb_device.h"
-#include "cli.h"
+#include "serial_usb.h"
 #include "flash_store.h"
 #include "fan.h"
 #include "ds18b20.h"
+#include <stdint.h>
+#include <terminal.h>
+
 
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
@@ -15,12 +19,38 @@ float current_temperature = 0.0f;
 
 IWDG_HandleTypeDef hiwdg;
 
+char dbgbuffer[256];
+TypeDefaultCmd_e def_cmd;
+
 // Temperature State Machine
 typedef enum {
     TEMP_IDLE,
     TEMP_CONVERTING,
     TEMP_READING
 } TempState;
+
+static uint8_t cmd_set_min_temp() {
+    current_settings.min_temp = CLI_GetArgDec(0);
+}
+
+static uint8_t cmd_set_max_temp() {
+    current_settings.max_temp = CLI_GetArgDec(0);
+}
+
+static uint8_t cmd_print_status() {
+    CLI_Printf("Settings:\n");
+    CLI_Printf("\tMin temp: %f\n", current_settings.min_temp);
+    CLI_Printf("\tMax temp: %f\n", current_settings.max_temp);
+    CLI_Printf("Status:\n");
+    CLI_Printf("\tTemperature= %f\n", current_temperature);
+    CLI_Printf("\tPWM=         %d\n", 48);
+}
+
+void CLI_InitCommands() {
+    CLI_AddCmd("set-min", cmd_set_min_temp, 1, TMC_None, "Sets the minimum temperature and stores it memory");
+	CLI_AddCmd("set-max", cmd_set_max_temp, 1, TMC_None, "Sets the maximum temperature and stores it memory");
+    CLI_AddCmd("status", cmd_print_status, 1, TMC_None, "Prints current settings an status.");
+}
 
 int main(void) {
     // HAL Init
@@ -59,7 +89,8 @@ int main(void) {
     FlashStore_Load(&current_settings);
 
     // CLI Init
-    CLI_Init();
+    CLI_Init(def_cmd);
+    CLI_InitCommands();
 
     // Watchdog Init
     // Disabled for debugging boot issues
@@ -99,7 +130,7 @@ int main(void) {
         }
 
         // Process CLI
-        CLI_Process();
+        CLI_Execute();
 
         // Refresh Watchdog
         // HAL_IWDG_Refresh(&hiwdg);
@@ -195,4 +226,24 @@ void Error_Handler(void) {
         GPIOC->BSRR = GPIO_PIN_13; // OFF
         for (volatile int i = 0; i < 100000; i++);
     }
+}
+
+inline void TUSART_PutChar(char c)
+{
+    char str[2];
+
+    str[0] = c;
+    str[1] = '\0';
+
+    Serial_Print(str);
+}
+
+void TUSART_Print(const char* str)
+{
+	Serial_Print(str);
+}
+
+void _reset_fcn()
+{
+    Serial_Print("WTF do I need a reset function for a CLI!!\n");
 }
